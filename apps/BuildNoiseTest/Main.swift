@@ -5,6 +5,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var window: NSWindow!
     let mode = NSPopUpButton()
     let concurrency = NSPopUpButton()
+    let minutes = NSTextField(string: "5")
     let startButton = NSButton(title: "开始测试", target: nil, action: nil)
     let stopButton = NSButton(title: "停止测试", target: nil, action: nil)
     let markButton = NSButton(title: "听到哒哒声，记录此刻", target: nil, action: nil)
@@ -19,7 +20,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var logHandle: FileHandle?
     var stopping = false
     var pressureSource: DispatchSourceMemoryPressure?
-    let testSeconds: Double = CommandLine.arguments.contains("--smoke-test") ? 5 : 300
+    var testSeconds: Double = 300
 
     func label(_ text: String, size: CGFloat = 14, bold: Bool = false) -> NSTextField {
         let v = NSTextField(wrappingLabelWithString: text)
@@ -56,6 +57,19 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         concurrency.selectItem(withTag: min(8,maxWorkers))
         let settings = NSStackView(views: [mode,concurrency]); settings.spacing = 12
         stack.addArrangedSubview(settings)
+        let numberFormat = NumberFormatter()
+        numberFormat.numberStyle = .none
+        numberFormat.allowsFloats = false
+        numberFormat.minimum = 1
+        numberFormat.maximum = NSNumber(value: Int32.max / 60)
+        minutes.formatter = numberFormat
+        minutes.stringValue = String(max(1, UserDefaults.standard.integer(forKey: "testMinutes")))
+        if UserDefaults.standard.object(forKey: "testMinutes") == nil { minutes.stringValue = "5" }
+        minutes.widthAnchor.constraint(equalToConstant: 85).isActive = true
+        minutes.setAccessibilityLabel("测试时长（分钟）")
+        let durationRow = NSStackView(views: [label("测试时长"), minutes, label("分钟")])
+        durationRow.spacing = 10
+        stack.addArrangedSubview(durationRow)
         startButton.target = self; startButton.action = #selector(start)
         startButton.bezelStyle = .rounded; startButton.keyEquivalent = "\r"
         stopButton.target = self; stopButton.action = #selector(stopClicked)
@@ -70,7 +84,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let logs = NSButton(title: "查看测试记录", target: self, action: #selector(showLogs)); logs.bezelStyle = .rounded
         let records = NSStackView(views: [markButton,logs]); records.spacing = 12
         stack.addArrangedSubview(records)
-        info.stringValue = "每轮最多 5 分钟，随时按 Esc 停止，关窗也会停止。\n这会增加计算负载；风扇仍由系统控制，不保证一定复现异响。"
+        info.stringValue = "到设定时间自动停止，随时按 Esc 停止，关窗也会停止。\n这会增加计算负载；风扇仍由系统控制，不保证一定复现异响。"
         info.font = .systemFont(ofSize: 12); info.textColor = .secondaryLabelColor
         stack.addArrangedSubview(info)
         window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
@@ -90,6 +104,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     @objc func start() {
         guard process == nil else { return }
+        window.makeFirstResponder(nil)
+        guard let requestedMinutes = Int(minutes.stringValue), requestedMinutes >= 1,
+              requestedMinutes <= Int(Int32.max / 60) else {
+            status.stringValue = "请输入有效的正整数分钟数"
+            return
+        }
+        UserDefaults.standard.set(requestedMinutes, forKey: "testMinutes")
+        testSeconds = CommandLine.arguments.contains("--smoke-test") ? 5 : Double(requestedMinutes * 60)
         do {
             let compiler = readCommand("/usr/bin/xcrun",["--find","clang++"])
             guard FileManager.default.isExecutableFile(atPath: compiler) else { throw NSError(domain:"需要 Xcode 或命令行工具才能编译",code:1) }
@@ -112,7 +134,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             try p.run(); process = p; began = Date(); stopping = false; logged = 0
             startButton.isEnabled = false; stopButton.isEnabled = true; markButton.isEnabled = true
-            mode.isEnabled = false; concurrency.isEnabled = false
+            mode.isEnabled = false; concurrency.isEnabled = false; minutes.isEnabled = false
             pressureSource = DispatchSource.makeMemoryPressureSource(eventMask:[.critical],queue:.main)
             pressureSource?.setEventHandler { [weak self] in self?.stop("内存压力过高，自动停止") }
             pressureSource?.resume()
@@ -144,7 +166,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         log(message); try? logHandle?.close(); logHandle = nil
         process = nil; began = nil; stopping = false
         startButton.isEnabled = true; stopButton.isEnabled = false; markButton.isEnabled = false
-        mode.isEnabled = true; concurrency.isEnabled = true
+        mode.isEnabled = true; concurrency.isEnabled = true; minutes.isEnabled = true
         status.stringValue = message
         if CommandLine.arguments.contains("--smoke-test") { NSApp.terminate(nil) }
     }

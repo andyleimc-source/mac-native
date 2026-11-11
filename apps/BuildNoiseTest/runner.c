@@ -15,8 +15,11 @@ static void stop(int sig) { stopping = sig; }
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return t.tv_sec+t.tv_nsec/1e9; }
 int main(int argc,char **argv) {
     if(argc!=7) return 64;
-    int count=atoi(argv[2]), seconds=atoi(argv[3]), parent=atoi(argv[5]);
-    if(count<1 || count>12 || seconds<1 || seconds>300 || parent<2) return 64;
+    char *end=0;
+    long duration=strtol(argv[3],&end,10);
+    if(!*argv[3] || *end || duration<1 || duration>2147483647L) return 64;
+    int count=atoi(argv[2]), seconds=(int)duration, parent=atoi(argv[5]);
+    if(count<1 || count>12 || parent<2) return 64;
     if(strcmp(argv[1],"compile") && strcmp(argv[1],"pulse") && strcmp(argv[1],"cpu")) return 64;
     if(setpgid(0,0)!=0 || getpgrp()!=getpid()) return 70;
     signal(SIGTERM,stop); signal(SIGINT,stop); signal(SIGHUP,stop); signal(SIGPIPE,SIG_IGN);
