@@ -1,7 +1,7 @@
 -- 在 macOS 日历(Calendar.app)创建事件
--- 用法: osascript calendar-add.applescript "标题" "YYYY-MM-DD HH:MM" [时长分钟] [日历名] [备注] [提前提醒分钟]
--- 例:   osascript calendar-add.applescript "牙医" "2026-07-01 15:00" 60 "日历" "带病历" 30
--- 说明: 时长默认30;日历名默认"日历";提醒分钟>0则提前N分钟弹,缺省只在事件当时弹。
+-- 用法: osascript calendar-add.applescript "标题" "YYYY-MM-DD HH:MM" [时长分钟] [日历名] [备注] [提前提醒分钟] [地点]
+-- 例:   osascript calendar-add.applescript "牙医" "2026-07-01 15:00" 60 "日历" "带病历" 30 "上海市徐汇区xx路xx号"
+-- 说明: 时长默认30;日历名默认"日历";提醒分钟>0则提前N分钟弹,缺省只在事件当时弹;地点可选。
 on run argv
 	if (count of argv) < 2 then error "至少需要 标题 和 \"YYYY-MM-DD HH:MM\""
 	set theTitle to item 1 of argv
@@ -14,6 +14,8 @@ on run argv
 	if (count of argv) ≥ 5 then set theNotes to item 5 of argv
 	set alarmMin to -1
 	if (count of argv) ≥ 6 and item 6 of argv is not "" then set alarmMin to (item 6 of argv) as integer
+	set theLocation to ""
+	if (count of argv) ≥ 7 then set theLocation to item 7 of argv
 
 	set startDate to my parseDate(dateStr)
 	set endDate to startDate + (durMin * minutes)
@@ -21,6 +23,7 @@ on run argv
 	tell application "Calendar"
 		tell calendar calName
 			set ev to make new event with properties {summary:theTitle, start date:startDate, end date:endDate, description:theNotes}
+			if theLocation is not "" then set location of ev to theLocation
 			-- 事件当时弹(0);若指定提前分钟,再加一个负偏移闹钟
 			tell ev to make new display alarm at end with properties {trigger interval:0}
 			if alarmMin > 0 then tell ev to make new display alarm at end with properties {trigger interval:(-alarmMin)}
